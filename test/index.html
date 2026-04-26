@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة كاسر الطوب - Breakout</title>
+    <style>
+        /* === إعدادات CSS الأساسية === */
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a2e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            text-align: center;
+            color: #e0e0e0;
+        }
+
+        h1 {
+            color: #e94560;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        /* إطار اللعبة (Canvas) */
+        canvas {
+            background: linear-gradient(180deg, #0f3460 0%, #16213e 100%);
+            border: 3px solid #e94560;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+            display: block;
+            margin: 0 auto;
+        }
+
+        #info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 600px;
+            margin: 10px auto 0;
+            font-size: 1.2rem;
+        }
+
+        #score {
+            color: #f5c518; /* لون ذهبي */
+            font-weight: bold;
+        }
+
+        #lives {
+            color: #e94560;
+            font-weight: bold;
+        }
+
+        button {
+            background-color: #e94560;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: transform 0.1s, background-color 0.3s;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+            margin: 5px;
+        }
+
+        button:hover {
+            background-color: #c23152;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.4);
+        }
+
+        button:active {
+            transform: translateY(1px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        #message {
+            height: 25px;
+            color: #f5c518;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        p {
+            margin-top: 15px;
+            color: #aaa;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <h1>لعبة كاسر الطوب 🧱</h1>
+        <!-- عنصر Canvas حيث سيتم رسم اللعبة بالكامل -->
+        <canvas id="gameCanvas" width="600" height="500"></canvas>
+        <div id="info">
+            <span>النتيجة: <span id="score">0</span></span>
+            <span>الأرواح: <span id="lives">3</span></span>
+        </div>
+        <div id="message"></div>
+        <div>
+            <button id="startButton">ابدأ / أعد التشغيل</button>
+        </div>
+        <p>استخدم مفاتيح <strong>الأسهم (← →)</strong> أو <strong>الماوس</strong> لتحريك المضرب</p>
+    </div>
+
+    <script>
+        (function() {
+            // === 1. الإعدادات الأولية وعناصر HTML ===
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const scoreSpan = document.getElementById('score');
+            const livesSpan = document.getElementById('lives');
+            const messageDiv = document.getElementById('message');
+            const startButton = document.getElementById('startButton');
+
+            // === 2. متغيرات اللعبة الأساسية ===
+            let gameRunning = false;
+            let score = 0;
+            let lives = 3;
+
+            // أبعاد المضرب
+            const paddle = {
+                width: 100,
+                height: 15,
+                x: (canvas.width - 100) / 2,
+                y: canvas.height - 30,
+                speed: 8,
+                color: '#e94560'
+            };
+
+            // خصائص الكرة
+            const ball = {
+                x: canvas.width / 2,
+                y: canvas.height - 45,
+                radius: 8,
+                speedX: 4 * (Math.random() > 0.5 ? 1 : -1), // اتجاه أفقي عشوائي
+                speedY: -4, // نبدأ الكرة متجهة للأعلى
+                color: '#ffffff'
+            };
+
+            // إعدادات الطوب
+            const brick = {
+                rowCount: 5,
+                columnCount: 9,
+                width: 58,
+                height: 20,
+                padding: 10,
+                offsetTop: 40,
+                offsetLeft: 25,
+                colors: ['#e94560', '#f5c518', '#4ecca3', '#16a596', '#898aa6']
+            };
+
+            // مصفوفة لتخزين حالة كل طوبة (true = موجودة, false = مكسورة)
+            let bricks = [];
+
+            // === 3. دوال مساعدة ===
+
+            // دالة لبناء شبكة الطوب من جديد
+            function buildBricks() {
+                bricks = [];
+                for (let r = 0; r < brick.rowCount; r++) {
+                    bricks[r] = [];
+                    for (let c = 0; c < brick.columnCount; c++) {
+                        // نحدد موقع كل طوبة
+                        bricks[r][c] = {
+                            x: c * (brick.width + brick.padding) + brick.offsetLeft,
+                            y: r * (brick.height + brick.padding) + brick.offsetTop,
+                            status: true, // الطوبة موجودة
+                            color: brick.colors[r] // لون مختلف لكل صف
+                        };
+                    }
+                }
+            }
+
+            // دالة لإعادة تعيين الكرة والمضرب لوضعهما الابتدائي
+            function resetBallAndPaddle() {
+                paddle.x = (canvas.width - paddle.width) / 2;
+                ball.x = canvas.width / 2;
+                ball.y = canvas.height - 45;
+                ball.speedX = 4 * (Math.random() > 0.5 ? 1 : -1);
+                ball.speedY = -4;
+            }
+
+            // دالة لإعادة تعيين اللعبة بالكامل
+            function resetGame() {
+                score = 0;
+                lives = 3;
+                updateDisplay();
+                buildBricks();
+                resetBallAndPaddle();
+                messageDiv.textContent = '';
+                gameRunning = false;
+                draw(); // نرسم الشاشة الأولية
+            }
+
+            // تحديث النتيجة والأرواح في واجهة المستخدم
+            function updateDisplay() {
+                scoreSpan.textContent = score;
+                livesSpan.textContent = lives;
+            }
+
+            // === 4. التعامل مع الاصطدامات ===
+
+            // فحص وتغيير اتجاه الكرة عند الاصطدام بالجدران والمضرب والطوب
+            function handleCollisions() {
+                // أ. الاصطدام بالجدران اليمنى واليسرى
+                if (ball.x + ball.radius > canvas.width || ball.x - ball.radius < 0) {
+                    ball.speedX = -ball.speedX;
+                }
+
+                // ب. الاصطدام بالجدار العلوي
+                if (ball.y - ball.radius < 0) {
+                    ball.speedY = -ball.speedY;
+                }
+
+                // ج. الاصطدام بالجدار السفلي (خسارة كرة)
+                if (ball.y + ball.radius > canvas.height) {
+                    lives--;
+                    updateDisplay();
+                    if (lives > 0) {
+                        resetBallAndPaddle();
+                        gameRunning = false; // نوقف اللعبة مؤقتاً ليضغط اللاعب للبدء
+                        messageDiv.textContent = 'اضغط "ابدأ" للمتابعة';
+                    } else {
+                        gameRunning = false;
+                        messageDiv.textContent = '😞 انتهت اللعبة! اضغط "ابدأ" للمحاولة مجدداً.';
+                        // لا نعيد بناء الطوب هنا، سيعاد البناء عند الضغط على زر البداية
+                    }
+                    draw(); // تحديث الشاشة لإظهار الرسالة
+                    return; // لا نكمل فحص الاصطدامات
+                }
+
+                // د. الاصطدام بالمضرب
+                // نتحقق إذا كانت الكرة في نفس ارتفاع المضرب وأسفله قليلاً
+                if (
+                    ball.y + ball.radius > paddle.y &&
+                    ball.y - ball.radius < paddle.y + paddle.height &&
+                    ball.x > paddle.x &&
+                    ball.x < paddle.x + paddle.width
+                ) {
+                    // لجعل اللعبة أكثر ديناميكية: اتجاه الارتداد يعتمد على مكان الاصطدام بالمضرب
+                    let hitPosition = (ball.x - paddle.x) / paddle.width; // قيمة بين 0 و 1
+                    // تحويلها لزاوية بين -45 و 45 درجة
+                    let angle = (hitPosition - 0.5) * Math.PI / 3; // أقصى زاوية 60 درجة
+                    let speed = Math.sqrt(ball.speedX ** 2 + ball.speedY ** 2); // السرعة الكلية
+                    ball.speedX = speed * Math.sin(angle);
+                    ball.speedY = -speed * Math.cos(angle); // دائماً نرتد لأعلى
+                    
+                    // نتأكد أن الكرة فوق المضرب مباشرة لتجنب التصاقها
+                    ball.y = paddle.y - ball.radius;
+                }
+
+                // هـ. الاصطدام بالطوب
+                for (let r = 0; r < brick.rowCount; r++) {
+                    for (let c = 0; c < brick.columnCount; c++) {
+                        let b = bricks[r][c];
+                        if (!b.status) continue; // نتخطى الطوب المكسور
+
+                        // فحص بسيط: هل الكرة داخل حدود الطوبة؟
+                        if (
+                            ball.x + ball.radius > b.x &&
+                            ball.x - ball.radius < b.x + brick.width &&
+                            ball.y + ball.radius > b.y &&
+                            ball.y - ball.radius < b.y + brick.height
+                        ) {
+                            // تحديد جهة الاصطدام بشكل أفضل
+                            let overlapLeft = ball.x + ball.radius - b.x;
+                            let overlapRight = b.x + brick.width - (ball.x - ball.radius);
+                            let overlapTop = ball.y + ball.radius - b.y;
+                            let overlapBottom = b.y + brick.height - (ball.y - ball.radius);
+
+                            // إيجاد أقل تداخل لمعرفة الجهة
+                            let minOverlapX = Math.min(overlapLeft, overlapRight);
+                            let minOverlapY = Math.min(overlapTop, overlapBottom);
+
+                            if (minOverlapX < minOverlapY) {
+                                ball.speedX = -ball.speedX;
+                            } else {
+                                ball.speedY = -ball.speedY;
+                            }
+
+                            // كسر الطوبة وتحديث النتيجة
+                            b.status = false;
+                            score += 10;
+                            updateDisplay();
+
+                            // فحص الفوز: هل كل الطوب مكسور؟
+                            let allBricksBroken = bricks.flat().every(brick => !brick.status);
+                            if (allBricksBroken) {
+                                gameRunning = false;
+                                messageDiv.textContent = '🎉 لقد فزت! رائع! اضغط "ابدأ" للعب مجدداً.';
+                                draw();
+                                return; // نخرج من دالة الاصطدامات
+                            }
+
+                            // نكسر حلقة الطوب الداخلية لأن الكرة يمكن أن تصطدم بطوبة واحدة فقط في الإطار
+                            break;
+                        }
+                    }
+                    // نكمل كسر الحلقة الخارجية إذا حصل اصطدام
+                    // (استخدام متغير flag هو طريقة أنظف، ولكن break هنا يفي بالغرض)
+                }
+            }
+
+            // === 5. حلقة التحديث الرئيسية ===
+            function update() {
+                if (!gameRunning) return; // إذا كانت اللعبة متوقفة لا نفعل شيئاً
+
+                // تحريك الكرة
+                ball.x += ball.speedX;
+                ball.y += ball.speedY;
+
+                // معالجة الاصطدامات (وهي المسؤولة عن تغيير حالة gameRunning)
+                handleCollisions();
+            }
+
+            // === 6. حلقة الرسم ===
+            function draw() {
+                // مسح اللوحة
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // رسم الطوب
+                for (let r = 0; r < brick.rowCount; r++) {
+                    for (let c = 0; c < brick.columnCount; c++) {
+                        let b = bricks[r][c];
+                        if (!b || !b.status) continue;
+                        ctx.fillStyle = b.color;
+                        ctx.fillRect(b.x, b.y, brick.width, brick.height);
+                        // إضافة تأثير ثلاثي الأبعاد خفيف
+                        ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+                        ctx.shadowBlur = 5;
+                        ctx.fillRect(b.x, b.y, brick.width, brick.height);
+                        ctx.shadowColor = 'transparent';
+                        ctx.shadowBlur = 0;
+                        // حدود للطوب
+                        ctx.strokeStyle = '#16213e';
+                        ctx.lineWidth = 1.5;
+                        ctx.strokeRect(b.x, b.y, brick.width, brick.height);
+                    }
+                }
+
+                // رسم المضرب
+                ctx.fillStyle = paddle.color;
+                ctx.shadowColor = '#e94560';
+                ctx.shadowBlur = 10;
+                ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+
+                // رسم الكرة
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+                ctx.fillStyle = ball.color;
+                ctx.shadowColor = '#ffffff';
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+                ctx.closePath();
+
+                // إذا كانت اللعبة متوقفة، نكتب رسالة على الشاشة
+                if (!gameRunning && lives > 0 && bricks.flat().some(b => b.status)) {
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '24px "Segoe UI", Tahoma';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('اضغط "ابدأ" لبدء اللعبة', canvas.width/2, canvas.height/2);
+                }
+            }
+
+            // === 7. حلقة اللعبة المتكررة ===
+            function gameLoop() {
+                update();
+                draw();
+                requestAnimationFrame(gameLoop); // استدعاء الحلقة باستمرار (60 إطار/ثانية)
+            }
+
+            // === 8. التعامل مع مدخلات المستخدم ===
+
+            // لوحة المفاتيح
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'ArrowRight' || e.key === 'Right' || e.key === 'ArrowLeft' || e.key === 'Left') {
+                    e.preventDefault(); // منع المتصفح من التمرير
+                }
+                if (!gameRunning) return; // لا نحرك المضرب إذا كانت اللعبة متوقفة
+
+                if (e.key === 'ArrowRight' || e.key === 'Right') {
+                    paddle.x = Math.min(paddle.x + paddle.speed, canvas.width - paddle.width);
+                } else if (e.key === 'ArrowLeft' || e.key === 'Left') {
+                    paddle.x = Math.max(paddle.x - paddle.speed, 0);
+                }
+            });
+
+            // الماوس (التحريك)
+            canvas.addEventListener('mousemove', function(e) {
+                if (!gameRunning) return;
+                let relativeX = e.clientX - canvas.getBoundingClientRect().left;
+                if (relativeX > 0 && relativeX < canvas.width) {
+                    paddle.x = Math.max(0, Math.min(relativeX - paddle.width / 2, canvas.width - paddle.width));
+                }
+            });
+
+            // زر البدء / إعادة التشغيل
+            startButton.addEventListener('click', function() {
+                if (lives === 0 || bricks.flat().every(b => !b.status)) {
+                    // حالة انتهاء اللعبة بالكامل أو الفوز
+                    resetGame();
+                } else {
+                    // استئناف بعد خسارة كرة أو بداية جديدة
+                    buildBricks(); // نبني الطوب من جديد فقط إذا ضغط المستخدم "ابدأ" بعد فوز سابق أو في البداية
+                    resetBallAndPaddle();
+                }
+                gameRunning = true;
+                messageDiv.textContent = '';
+                updateDisplay();
+            });
+
+            // === 9. بدء اللعبة عند تحميل الصفحة ===
+            resetGame(); // تجهيز كل شيء
+            gameLoop();  // بدء حلقة الرسم والتحديث
+
+        })();
+        // دعم اللمس للأجهزة المحمولة
+canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault(); // منع التمرير في الصفحة
+    if (!gameRunning) return;
+    let relativeX = e.touches[0].clientX - canvas.getBoundingClientRect().left;
+    if (relativeX > 0 && relativeX < canvas.width) {
+        paddle.x = Math.max(0, Math.min(relativeX - paddle.width / 2, canvas.width - paddle.width));
+    }
+});
+
+canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    if (!gameRunning) {
+        // بدء اللعبة عند لمس الشاشة إذا كانت متوقفة
+        if (lives === 0 || bricks.flat().every(b => !b.status)) {
+            resetGame();
+        } else {
+            buildBricks();
+            resetBallAndPaddle();
+        }
+        gameRunning = true;
+        messageDiv.textContent = '';
+        updateDisplay();
+    }
+    // تحريك المضرب لنفس مكان اللمسة
+    let relativeX = e.touches[0].clientX - canvas.getBoundingClientRect().left;
+    if (relativeX > 0 && relativeX < canvas.width) {
+        paddle.x = Math.max(0, Math.min(relativeX - paddle.width / 2, canvas.width - paddle.width));
+    }
+});
+    </script>
+</body>
+</html>
